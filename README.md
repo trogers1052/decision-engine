@@ -67,14 +67,29 @@ Edit `config/rules.yaml` to:
 ## Running
 
 ```bash
-# With Docker Compose (recommended)
-docker-compose up decision-engine
-
 # Local development
 cp .env.example .env
 # Edit .env with your settings
 python -m decision_engine.main
 ```
+
+The service entrypoint is the `decision_engine.main` module (also the Docker
+image's `CMD`).
+
+### Docker
+
+This repo ships a `Dockerfile` but **not** a `docker-compose.yml` — Compose is
+defined at the platform level, where this service is orchestrated alongside
+Kafka/Redpanda, Redis, and the other trading services. To run the container
+standalone:
+
+```bash
+docker build -t decision-engine .
+docker run --rm --env-file .env decision-engine
+```
+
+When run as part of the platform stack, bring it up with the platform-level
+Compose file (e.g. `docker compose up decision-engine`).
 
 ## Event Schemas
 
@@ -136,3 +151,9 @@ strategy = RuleBasedStrategy(
     min_confidence=0.6
 )
 ```
+
+---
+
+## Built with Claude Code
+
+A large portion of this project — implementation, tests, and documentation — was written in pair-programming sessions with [Claude Code](https://claude.com/claude-code), Anthropic's agentic command-line tool.
