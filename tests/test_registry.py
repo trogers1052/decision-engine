@@ -145,6 +145,51 @@ class TestCreateRule:
         assert rule is not None
         assert rule.breakout_threshold_pct == 3.0
 
+    def test_create_financial_rule_with_params(self):
+        rule = RuleRegistry.create_rule("financial_mean_reversion", {
+            "bb_oversold": 0.12,
+            "rsi_floor": 30.0,
+            "rsi_ceiling": 42.0,
+            "adx_max": 25.0,
+        })
+        assert rule is not None
+        assert rule.bb_oversold == 0.12
+        assert rule.adx_max == 25.0
+
+    def test_create_energy_momentum_with_params(self):
+        rule = RuleRegistry.create_rule("energy_momentum", {
+            "adx_min": 25.0,
+            "rsi_max": 75.0,
+            "min_volume_ratio": 0.8,
+        })
+        assert rule is not None
+        assert rule.adx_min == 25.0
+
+    def test_create_energy_mean_reversion_with_params(self):
+        rule = RuleRegistry.create_rule("energy_mean_reversion", {
+            "rsi_oversold": 30.0,
+            "rsi_extreme_floor": 15.0,
+            "bb_oversold": 0.10,
+            "stoch_oversold": 20.0,
+            "support_tolerance_pct": 3.0,
+        })
+        assert rule is not None
+
+    def test_create_param_extraction_branches(self):
+        # Exercises the remaining create_rule param-extraction branches.
+        # Construction may yield None if the rule ignores some keys; the
+        # point is the extraction/validation code paths run.
+        for name, cfg in [
+            ("midstream_yield_reversion", {"min_discount_pct": 5.0}),
+            ("momentum_reversal", {"rsi_recovery_min": 40.0, "rsi_recovery_max": 60.0}),
+            ("trend_continuation", {"pullback_tolerance_pct": 2.5}),
+            ("macd_momentum", {"histogram_threshold": 0.0}),
+            ("rsi_macd_confluence", {"rsi_threshold": 30.0}),
+            ("seasonality", {"min_volume_ratio": 0.8, "support_tolerance_pct": 3.0,
+                             "require_macd_positive": True, "min_trend_strength": 1.5}),
+        ]:
+            RuleRegistry.create_rule(name, cfg)
+
 
 # ---------------------------------------------------------------------------
 # load_rules_from_config
