@@ -1,22 +1,41 @@
 """
 Configuration management for Decision Engine.
+
+``Settings`` subclasses :class:`trading_commons.config.BaseServiceSettings`,
+inheriting the shared Kafka / Redis / Telegram blocks, Docker-secrets support
+(``/run/secrets/<name>``), the ``redis_url`` helper, and the documented
+**env > YAML > defaults** precedence (``from_yaml``). Service-specific fields,
+the ``database_url`` helper, and rules-config loading remain local.
 """
 
 import yaml
 from pathlib import Path
-from typing import List, Optional
-from pydantic_settings import BaseSettings
+from typing import ClassVar, List, Optional, Tuple
+
 from pydantic import Field
+from pydantic_settings import SettingsConfigDict
+
+from trading_commons.config import BaseServiceSettings
 
 
-class Settings(BaseSettings):
+class Settings(BaseServiceSettings):
     """Application settings loaded from environment variables."""
 
-    # Kafka configuration
-    kafka_brokers: str = Field(
-        "localhost:19092",
-        description="Kafka broker addresses (comma-separated)"
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
     )
+
+    # Field names that may be supplied via Docker secrets for this service.
+    SECRET_FIELDS: ClassVar[Tuple[str, ...]] = (
+        "redis_password",
+        "db_password",
+    )
+
+    # Kafka configuration
+    # (kafka_brokers is inherited from BaseServiceSettings with the same default)
     kafka_consumer_group: str = Field(
         "decision-engine",
         description="Kafka consumer group"
@@ -35,8 +54,8 @@ class Settings(BaseSettings):
     )
 
     # Redis configuration (for state persistence)
-    redis_host: str = Field("localhost", description="Redis host")
-    redis_port: int = Field(6379, description="Redis port")
+    # redis_host/redis_port are inherited; override db default (1) and
+    # password default ("" rather than None) to preserve existing behaviour.
     redis_password: str = Field("", description="Redis password")
     redis_db: int = Field(1, description="Redis database number")
 
@@ -100,11 +119,6 @@ class Settings(BaseSettings):
         "config/risk_config.yaml",
         description="Path to risk engine config YAML"
     )
-
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
-        case_sensitive = False
 
     @property
     def kafka_broker_list(self) -> List[str]:

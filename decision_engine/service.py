@@ -28,6 +28,7 @@ from .rules.registry import RuleRegistry
 from .models.signals import Signal, AggregatedSignal, ConfidenceAggregator
 from .models.trade_plan import TradePlan
 from .rules_cache import RulesCache
+from .redis_factory import make_redis
 from .trade_planner import TradePlanEngine
 from . import metrics as m
 
@@ -1077,19 +1078,21 @@ class DecisionEngineService:
         with symbol -> JSON position data. This ensures we know about existing
         positions even after a service restart.
         """
-        client = None
+        store = None
         try:
-            client = redis.Redis(
+            store = make_redis(
                 host=self.settings.redis_host,
                 port=self.settings.redis_port,
                 password=self.settings.redis_password or None,
                 db=self.settings.redis_db,
-                decode_responses=True,
                 socket_connect_timeout=5,
                 socket_timeout=5,
             )
+            if not store.connect():
+                logger.warning("Failed to load positions from Redis: connection failed")
+                return
 
-            positions_data = client.hgetall("robinhood:positions")
+            positions_data = store.client.hgetall("robinhood:positions")
             if not positions_data:
                 logger.info("No existing positions found in Redis")
                 return
@@ -1114,11 +1117,8 @@ class DecisionEngineService:
         except redis.RedisError as e:
             logger.warning(f"Failed to load positions from Redis: {e}")
         finally:
-            if client:
-                try:
-                    client.close()
-                except Exception:
-                    pass
+            if store:
+                store.close()
 
     # =========================================================================
     # Service Lifecycle

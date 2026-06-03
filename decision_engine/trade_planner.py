@@ -42,6 +42,8 @@ except ImportError:
     _HAS_REDIS = False
     _redis_lib = None  # type: ignore
 
+from .redis_factory import make_redis
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -870,17 +872,17 @@ class TradePlanEngine:
 
         try:
             if self._redis_client is None:
-                kwargs: dict = {
-                    "host": self._redis_host,
-                    "port": self._redis_port,
-                    "db": self._redis_db,
-                    "decode_responses": True,
-                    "socket_connect_timeout": 2,
-                    "socket_timeout": 2,
-                }
-                if self._redis_password:
-                    kwargs["password"] = self._redis_password
-                self._redis_client = _redis_lib.Redis(**kwargs)
+                # Build via the shared trading_commons-backed factory so client
+                # construction is centralised. _create_client() produces the
+                # same redis.Redis configuration as before (no retry_on_timeout).
+                self._redis_client = make_redis(
+                    host=self._redis_host,
+                    port=self._redis_port,
+                    db=self._redis_db,
+                    password=self._redis_password or None,
+                    socket_connect_timeout=2,
+                    socket_timeout=2,
+                )._create_client()
 
             raw = self._redis_client.get(self.account_balance_redis_key)
             if raw is None:
