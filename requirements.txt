@@ -28,3 +28,7 @@ prometheus-client==0.24.1
 # Testing
 pytest==9.0.2
 pytest-asyncio==1.3.0
+
+# Cross-repo event contract (test-only): validate producer output against the
+# shared JSON Schemas. v0.1.1 fixed TradePlan.support_level_used (number→string).
+trading-event-schemas @ git+https://github.com/trogers1052/trading-event-schemas@v0.1.1
