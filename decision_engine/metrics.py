@@ -12,8 +12,8 @@ import os
 from trading_commons.metrics import (
     Counter,
     Gauge,
-    HAS_PROMETHEUS as _HAS_PROMETHEUS,
     Histogram,
+    _HAS_PROMETHEUS,
     start_http_server,
 )
 

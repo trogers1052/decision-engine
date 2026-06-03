@@ -874,7 +874,8 @@ class TradePlanEngine:
             if self._redis_client is None:
                 # Build via the shared trading_commons-backed factory so client
                 # construction is centralised. _create_client() produces the
-                # same redis.Redis configuration as before (no retry_on_timeout).
+                # same redis.Redis configuration as before (RedisBase defaults
+                # to retry_on_timeout=False, matching the prior inline client).
                 self._redis_client = make_redis(
                     host=self._redis_host,
                     port=self._redis_port,
