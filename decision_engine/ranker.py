@@ -13,6 +13,8 @@ from typing import Dict, List, Optional
 from .models.signals import AggregatedSignal
 from .rules.base import SignalType
 
+from . import clock as _clock
+
 logger = logging.getLogger(__name__)
 
 
@@ -121,7 +123,7 @@ class SymbolRanker:
             return RankingResult(
                 signal_type=signal_type,
                 ranked_symbols=[],
-                timestamp=datetime.utcnow(),
+                timestamp=_clock.utcnow(),
                 criteria_used=self.criteria,
             )
 
@@ -149,7 +151,7 @@ class SymbolRanker:
         result = RankingResult(
             signal_type=signal_type,
             ranked_symbols=ranked,
-            timestamp=datetime.utcnow(),
+            timestamp=_clock.utcnow(),
             criteria_used=self.criteria,
         )
 

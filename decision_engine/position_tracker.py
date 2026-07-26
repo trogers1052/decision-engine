@@ -14,6 +14,8 @@ from typing import Callable, List, Optional
 from kafka import KafkaConsumer
 from kafka.errors import KafkaError
 
+from . import clock as _clock
+
 logger = logging.getLogger(__name__)
 
 
@@ -155,7 +157,7 @@ class PositionTracker:
                         timestamp_str.replace("Z", "+00:00")
                     )
                 except Exception:
-                    timestamp = datetime.utcnow()
+                    timestamp = _clock.utcnow()
 
             # Process the order
             if side == "buy":

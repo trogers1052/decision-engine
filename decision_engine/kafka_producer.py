@@ -4,7 +4,6 @@ Kafka producer for decision and ranking events.
 
 import json
 import logging
-from datetime import datetime
 from typing import Any, Dict, Optional
 
 from kafka import KafkaProducer
@@ -13,6 +12,8 @@ from kafka.errors import KafkaError
 from .checklist import ChecklistResult
 from .models.signals import AggregatedSignal
 from .models.trade_plan import TradePlan
+
+from . import clock as _clock
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +97,7 @@ class DecisionProducer:
                 "event_type": "DECISION_UPDATE",
                 "source": "decision-engine",
                 "schema_version": "1.2",
-                "timestamp": datetime.utcnow().isoformat() + "Z",
+                "timestamp": _clock.utcnow().isoformat() + "Z",
                 "data": {
                     "symbol": signal.symbol,
                     "signal": signal.signal_type.value,
@@ -230,7 +231,7 @@ class DecisionProducer:
                 "event_type": "RANKING_UPDATE",
                 "source": "decision-engine",
                 "schema_version": "1.0",
-                "timestamp": datetime.utcnow().isoformat() + "Z",
+                "timestamp": _clock.utcnow().isoformat() + "Z",
                 "data": ranking_result.to_dict(),
             }
 

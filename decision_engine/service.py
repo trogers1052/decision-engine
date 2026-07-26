@@ -35,6 +35,8 @@ from . import metrics as m
 # Risk engine integration (mandatory for BUY signal gating)
 from risk_engine import RiskAdapter
 
+from . import clock as _clock
+
 logger = logging.getLogger(__name__)
 
 
@@ -105,9 +107,38 @@ class DecisionEngineService:
         # Pre-trade checklist evaluator
         self.checklist_evaluator: Optional[ChecklistEvaluator] = None
 
+    def _configure_clock(self) -> None:
+        """Install the process-wide clock before anything reads time.
+
+        In production this is a no-op that selects the real clock without
+        opening a connection. Only replay mode needs Redis, so the normal path
+        pays nothing for the seam.
+        """
+        from trading_commons.clock import MODE_REAL, mode_from_env
+
+        if mode_from_env() == MODE_REAL:
+            _clock.configure_from_env(None)
+            return
+
+        client = make_redis(
+            host=self.settings.redis_host,
+            port=self.settings.redis_port,
+            db=self.settings.redis_db,
+            password=self.settings.redis_password or None,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        )._create_client()
+        _clock.configure_from_env(client)
+
     def initialize(self) -> bool:
         """Initialize all connections and load rules."""
         try:
+            # Resolve the clock first, so every component built below reads
+            # time from the same source. Under CLOCK_MODE=replay this raises
+            # if the driver has not published simulated time, failing at
+            # startup rather than producing a run stamped with today's date.
+            self._configure_clock()
+
             # Load rules configuration
             self._config = self.settings.load_rules_config()
             self.rules, self.rule_weights = RuleRegistry.load_rules_from_config(self._config)
@@ -354,11 +385,11 @@ class DecisionEngineService:
                 return
 
             # Parse timestamp
-            time_str = data.get("time", datetime.utcnow().isoformat())
+            time_str = data.get("time", _clock.utcnow().isoformat())
             try:
                 timestamp = datetime.fromisoformat(time_str.replace("Z", "+00:00"))
             except Exception:
-                timestamp = datetime.utcnow()
+                timestamp = _clock.utcnow()
 
             # Update state
             self.state_manager.update_indicators(symbol, indicators, timestamp)
@@ -653,7 +684,7 @@ class DecisionEngineService:
                         m.SIGNALS_PUBLISHED.labels(
                             signal_type=aggregated_signal.signal_type.value
                         ).inc()
-                        self._last_publish[symbol] = datetime.utcnow()
+                        self._last_publish[symbol] = _clock.utcnow()
 
             # Check if we should publish rankings
             self._maybe_publish_rankings()
@@ -935,7 +966,7 @@ class DecisionEngineService:
             return False
 
         # Evict stale debounce entries to prevent unbounded growth on Pi
-        now = datetime.utcnow()
+        now = _clock.utcnow()
         if len(self._last_publish) > 100:
             cutoff = now - timedelta(minutes=30)
             self._last_publish = {
@@ -966,7 +997,7 @@ class DecisionEngineService:
 
     def _maybe_publish_rankings(self):
         """Publish rankings if interval has elapsed."""
-        now = datetime.utcnow()
+        now = _clock.utcnow()
 
         if self._last_ranking_publish:
             elapsed = (now - self._last_ranking_publish).total_seconds()

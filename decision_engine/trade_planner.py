@@ -9,7 +9,7 @@ All math is deterministic. $0 LLM cost.
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Optional
 
@@ -44,6 +44,8 @@ except ImportError:
 
 from .redis_factory import make_redis
 
+from . import clock as _clock
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -51,7 +53,7 @@ from .redis_factory import make_redis
 
 def _end_of_trading_day() -> datetime:
     """Return today's 21:00 UTC (4 PM ET close + buffer) as a UTC datetime."""
-    now = datetime.now(timezone.utc)
+    now = _clock.now()
     eod = now.replace(hour=21, minute=0, second=0, microsecond=0)
     if eod <= now:
         eod += timedelta(days=1)
@@ -60,7 +62,7 @@ def _end_of_trading_day() -> datetime:
 
 def _trading_days_from_now(days: int) -> datetime:
     """Rough approximation: add calendar days (weekends excluded best-effort)."""
-    now = datetime.now(timezone.utc)
+    now = _clock.now()
     added = 0
     dt = now
     while added < days:
@@ -378,7 +380,7 @@ class TradePlanEngine:
             low = close
             high = close * 1.01
             # Breakouts go or fail fast — 2 hours
-            valid_until = datetime.now(timezone.utc) + timedelta(hours=2)
+            valid_until = _clock.now() + timedelta(hours=2)
 
         else:  # SIGNAL
             entry = close
@@ -837,7 +839,7 @@ class TradePlanEngine:
 
     def _get_account_balance(self) -> float:
         """Read account balance from Redis, use cache if fresh, fall back to default."""
-        now = datetime.now(timezone.utc)
+        now = _clock.now()
 
         # Return cached value if still fresh
         if (
