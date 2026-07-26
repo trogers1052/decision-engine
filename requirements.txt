@@ -4,13 +4,7 @@
 kafka-python==2.3.0
 
 # Shared platform infrastructure (config base, metrics shim, redis base, clock)
-#
-# TEMPORARY PIN — MUST BE BUMPED BEFORE MERGE.
-# decision_engine/clock.py imports trading_commons.clock, which does not exist
-# in v0.2.0. It lives on the trading-py-commons branch feat/clock-module, which
-# is not yet pushed or tagged. This branch will fail CI until that release is
-# cut; bump the ref below to the new tag (v0.3.0) at that point.
-trading-py-commons @ git+https://github.com/trogers1052/trading-py-commons.git@feat/clock-module
+trading-py-commons @ git+https://github.com/trogers1052/trading-py-commons.git@v0.3.0
 
 # Configuration
 pydantic==2.12.5
