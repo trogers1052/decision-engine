@@ -110,6 +110,13 @@ class Settings(BaseServiceSettings):
         description="Enable publishing rules to Redis for cross-service access"
     )
 
+    # Pre-trade hard gate: publish BLOCKED BUYs as NON-ACTIONABLE marked alerts
+    # (trader sees the setup + why it was filtered). False = silently suppress them.
+    hard_gate_enabled: bool = Field(
+        True,
+        description="Publish checklist-BLOCKED BUY signals as non-actionable alerts (vs suppress)"
+    )
+
     # Risk engine settings
     risk_engine_enabled: bool = Field(
         True,
