@@ -65,6 +65,7 @@ class ChecklistResult:
     # Aggregated status
     all_checks_passed: bool = False
     status: str = "REVIEW"                    # "GO" | "REVIEW" | "BLOCKED"
+    block_reasons: list = field(default_factory=list)  # why BLOCKED (for the alert)
 
     # Optional detail fields for display
     earnings_date: Optional[str] = None       # e.g. "2026-03-12"
@@ -83,6 +84,7 @@ class ChecklistResult:
             "regime_compatible": self.regime_compatible,
             "all_checks_passed": self.all_checks_passed,
             "status": self.status,
+            "block_reasons": list(self.block_reasons),
             "earnings_date": self.earnings_date,
             "earnings_days_away": self.earnings_days_away,
             "earnings_verified": self.earnings_verified,
@@ -238,16 +240,33 @@ class ChecklistEvaluator:
             and result.regime_compatible
         )
 
-        # Status — hard gates first
+        # Status — hard gates first. Each triggers BLOCKED and records a
+        # human-readable reason so the alert can say exactly why.
         earnings_days = result.earnings_days_away
+        block_reasons: list = []
+
+        # A BUY whose plan has no valid stop must never be actionable (the MOH
+        # lesson). Scoped to when a plan exists — a missing plan entirely is the
+        # plan-engine-disabled path, which stays REVIEW (only earnings hard-gates).
+        if trade_plan is not None and not result.stop_loss_defined:
+            block_reasons.append("no stop plan")
+
         is_earnings_blocked = (
             earnings_days is not None
             and earnings_days <= EARNINGS_HARD_GATE_DAYS
         )
+        if is_earnings_blocked:
+            block_reasons.append(f"earnings in {earnings_days}d")
+
         # Size block only applies when we have plan data
         is_size_blocked = (
             trade_plan is not None and trade_plan.risk_pct > MAX_RISK_PCT_BLOCKED
         )
+        if is_size_blocked:
+            block_reasons.append(
+                f"risk {trade_plan.risk_pct:.1f}% > {MAX_RISK_PCT_BLOCKED:.0f}%"
+            )
+
         # Regime-conditional stocks in wrong regime → hard block.
         # If allowed_regimes is set (from tier data or rules.yaml), the stock
         # was proven via backtesting to only work in specific regimes.
@@ -256,8 +275,11 @@ class ChecklistEvaluator:
             allowed_regimes is not None
             and not result.regime_compatible
         )
+        if is_regime_blocked:
+            block_reasons.append(f"regime {regime_id} not in {sorted(allowed_regimes)}")
 
-        if is_earnings_blocked or is_size_blocked or is_regime_blocked:
+        result.block_reasons = block_reasons
+        if block_reasons:
             result.status = "BLOCKED"
         elif result.all_checks_passed:
             result.status = "GO"

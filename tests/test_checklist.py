@@ -108,9 +108,13 @@ class TestChecklistResultToDict(unittest.TestCase):
             "stop_loss_defined", "position_sized_correctly", "rr_ratio_acceptable",
             "no_earnings_imminent", "regime_compatible", "all_checks_passed",
             "status", "earnings_date", "earnings_days_away", "earnings_verified",
-            "regime_id", "risk_pct", "rr_ratio",
+            "regime_id", "risk_pct", "rr_ratio", "block_reasons",
         ):
             self.assertIn(key, d)
+
+    def test_block_reasons_serialize(self):
+        result = ChecklistResult(status="BLOCKED", block_reasons=["no stop plan"])
+        self.assertEqual(result.to_dict()["block_reasons"], ["no stop plan"])
 
     def test_go_status_serializes(self):
         result = ChecklistResult(status="GO", all_checks_passed=True)
@@ -132,6 +136,18 @@ class TestStopLossCheck(unittest.TestCase):
         ev = _make_evaluator()
         result = ev.evaluate(_make_plan(stop_price=0.0), "BULL", "WPM")
         self.assertFalse(result.stop_loss_defined)
+
+    def test_no_stop_plan_hard_blocks(self):
+        """A plan with no valid stop is a hard block (the MOH lesson)."""
+        ev = _make_evaluator()
+        result = ev.evaluate(_make_plan(stop_price=0.0), "BULL", "WPM")
+        self.assertEqual(result.status, "BLOCKED")
+        self.assertIn("no stop plan", result.block_reasons)
+
+    def test_valid_stop_not_blocked_for_stop_reason(self):
+        ev = _make_evaluator()
+        result = ev.evaluate(_make_plan(stop_price=9.5), "BULL", "WPM")
+        self.assertNotIn("no stop plan", result.block_reasons)
 
 
 # ---------------------------------------------------------------------------

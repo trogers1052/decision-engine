@@ -441,20 +441,38 @@ class DecisionEngineService:
                             f"Checklist evaluation failed for {symbol}: {exc}"
                         )
 
-                # Enforce BLOCKED checklist: suppress publication entirely.
-                # A BLOCKED status means a hard gate failed (e.g. earnings
-                # imminent, no stop loss defined) — the signal MUST NOT reach
-                # the alert-service or the trader may act on it.
+                # Hard gate: a BLOCKED checklist means a hard rule failed
+                # (no stop plan, earnings imminent, risk too high, wrong regime).
+                # The signal is NON-ACTIONABLE. We publish it MARKED BLOCKED so
+                # the trader sees the setup and exactly why it was filtered — but
+                # skip the actionable gates below (risk-engine etc.), since it is
+                # not tradeable. HARD_GATE_ENABLED=false reverts to silent suppression.
                 if (
                     checklist_result is not None
                     and checklist_result.status == "BLOCKED"
                 ):
-                    m.SIGNALS_REJECTED.labels(reason="checklist_blocked").inc()
-                    logger.warning(
-                        f"Checklist BLOCKED for {symbol} — suppressing "
-                        f"{aggregated_signal.signal_type.value} signal "
-                        f"(confidence={aggregated_signal.aggregate_confidence:.2f})"
-                    )
+                    reasons = ", ".join(checklist_result.block_reasons) or "hard gate"
+                    if not getattr(self.settings, "hard_gate_enabled", True):
+                        m.SIGNALS_REJECTED.labels(reason="checklist_blocked").inc()
+                        logger.warning(
+                            f"Checklist BLOCKED for {symbol} ({reasons}) — "
+                            f"suppressing (hard_gate disabled)"
+                        )
+                        return
+                    # Debounce so a persistently-blocked symbol doesn't repeat every cycle.
+                    if self._should_publish(symbol, aggregated_signal):
+                        self.producer.publish_decision(
+                            aggregated_signal,
+                            indicators,
+                            risk_result=None,
+                            trade_plan=trade_plan,
+                            checklist_result=checklist_result,
+                        )
+                        self._last_publish[symbol] = datetime.utcnow()
+                        logger.warning(
+                            f"Checklist BLOCKED for {symbol} ({reasons}) — "
+                            f"published NON-ACTIONABLE alert"
+                        )
                     return
 
                 # Suppress BUY signals with R:R below minimum threshold.
