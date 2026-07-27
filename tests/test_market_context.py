@@ -149,6 +149,35 @@ class TestRefresh(unittest.TestCase):
         reader = self._refresh_with({"regime": "SIDEWAYS", "regime_confidence": 0.72})
         self.assertEqual(reader.get_regime(), "SIDEWAYS")
 
+    # --- capital_temperature parsing ---
+
+    def test_default_capital_temperature_is_zero(self):
+        self.assertEqual(_make_reader().get_capital_temperature(), 0.0)
+
+    def test_refresh_parses_capital_temperature(self):
+        reader = self._refresh_with({
+            "regime": "BEAR", "regime_confidence": 0.8,
+            "capital_temperature": {"value": 0.64, "direction": "HEATING"},
+        })
+        self.assertAlmostEqual(reader.get_capital_temperature(), 0.64)
+
+    def test_refresh_absent_capital_temperature_is_zero(self):
+        reader = self._refresh_with({"regime": "BULL", "regime_confidence": 0.9})
+        self.assertEqual(reader.get_capital_temperature(), 0.0)
+
+    def test_refresh_capital_temperature_clamped(self):
+        self.assertEqual(
+            self._refresh_with({"capital_temperature": {"value": 1.7}}).get_capital_temperature(), 1.0)
+        self.assertEqual(
+            self._refresh_with({"capital_temperature": {"value": -0.3}}).get_capital_temperature(), 0.0)
+
+    def test_refresh_malformed_capital_temperature_is_zero(self):
+        # Non-numeric value, and wrong-shaped (non-dict) field → 0.0, no crash.
+        self.assertEqual(
+            self._refresh_with({"capital_temperature": {"value": "hot"}}).get_capital_temperature(), 0.0)
+        self.assertEqual(
+            self._refresh_with({"capital_temperature": 0.5}).get_capital_temperature(), 0.0)
+
     def test_refresh_none_key_leaves_regime_unchanged(self):
         """If the Redis key doesn't exist yet, regime must stay at its previous value."""
         mock_redis = MagicMock()

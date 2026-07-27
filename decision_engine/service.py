@@ -417,10 +417,12 @@ class DecisionEngineService:
                     and aggregated_signal.signal_type == SignalType.BUY
                 ):
                     try:
-                        # Fetch tier-based position size multiplier
+                        # Fetch tier-based position size multiplier, then fold in
+                        # the composite capital-temperature scaling (shadow-safe).
                         psm = 1.0
                         if self.tier_reader:
                             psm = self.tier_reader.get_position_size_multiplier(symbol)
+                        psm = self._apply_capital_temperature(symbol, psm)
                         trade_plan = self.trade_plan_engine.generate(
                             aggregated_signal, indicators,
                             position_size_multiplier=psm,
@@ -974,6 +976,31 @@ class DecisionEngineService:
                 for sym in symbols:
                     self._symbol_to_sector[sym] = sector
         return self._symbol_to_sector.get(symbol)
+
+    def _apply_capital_temperature(self, symbol: str, tier_mult: float) -> float:
+        """Scale the position-size multiplier by the composite capital-temperature.
+
+        temp (0..1, 0=risk-on … 1=stressed) → temp_mult = 1 - temp*max_reduction.
+        The result is combined with the tier multiplier and re-clamped to 2% by the
+        trade planner. Always logs the would-be effect; only APPLIES it when
+        capital_temperature_sizing_enabled is True — otherwise it is shadow/log-only.
+        """
+        if self.market_context_reader is None:
+            return tier_mult
+        temp = self.market_context_reader.get_capital_temperature()
+        if temp <= 0.0:
+            return tier_mult  # risk-on, or no temperature published → no change
+
+        max_reduction = getattr(self.settings, "capital_temperature_max_reduction", 0.50)
+        temp_mult = 1.0 - temp * max_reduction
+        combined = tier_mult * temp_mult
+        enabled = getattr(self.settings, "capital_temperature_sizing_enabled", False)
+        logger.info(
+            f"Capital-temperature sizing {symbol}: temp={temp:.2f} → "
+            f"×{temp_mult:.2f} (tier ×{tier_mult:.2f} → combined ×{combined:.2f}) "
+            f"[{'APPLIED' if enabled else 'shadow'}]"
+        )
+        return combined if enabled else tier_mult
 
     def _should_publish(self, symbol: str, signal: AggregatedSignal) -> bool:
         """Check if we should publish this signal."""

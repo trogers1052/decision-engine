@@ -117,6 +117,19 @@ class Settings(BaseServiceSettings):
         description="Publish checklist-BLOCKED BUY signals as non-actionable alerts (vs suppress)"
     )
 
+    # Capital-temperature position sizing: scale BUY size by the composite
+    # capital-temperature (0..1) from context-service. When disabled (shadow),
+    # the would-be multiplier is still computed and logged but NOT applied —
+    # mirrors feedback_accuracy_enabled. See market_context.get_capital_temperature.
+    capital_temperature_sizing_enabled: bool = Field(
+        False,
+        description="Apply capital-temperature size scaling (False = shadow: compute + log only)"
+    )
+    capital_temperature_max_reduction: float = Field(
+        0.50,
+        description="Max fractional size cut at full stress (temp=1.0): multiplier = 1 - temp*this"
+    )
+
     # Risk engine settings
     risk_engine_enabled: bool = Field(
         True,
