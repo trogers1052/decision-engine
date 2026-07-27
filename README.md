@@ -64,6 +64,52 @@ Edit `config/rules.yaml` to:
 - Adjust thresholds (RSI levels, etc.)
 - Set rule weights for ranking
 
+### Replay mode (`CLOCK_MODE`)
+
+| Env var | Default | Purpose |
+|---------|---------|---------|
+| `CLOCK_MODE` | `real` | `replay` reads simulated time from Redis; anything else (including a typo) is real |
+| `CLOCK_SIM_KEY` | `sim:clock` | Redis key holding an ISO-8601 simulated time |
+
+The engine reads "now" through `decision_engine.clock` rather than calling
+`datetime.utcnow()` directly, so the [e2e-replay](../e2e-replay) harness can
+drive it with simulated time. Every relative-duration gate depends on this:
+signal debounce, ranking interval, context staleness, earnings staleness,
+stale-signal and stale-state eviction, tier cache TTL, and the trade plan's
+validity window.
+
+**Production behaviour is unchanged.** `CLOCK_MODE` defaults to `real`, only
+the exact string `replay` switches modes, and the real path never opens a
+Redis connection for the clock. In replay mode `initialize()` fails fast if the
+driver has not published a simulated time, rather than producing a whole run
+quietly stamped with today's date.
+
+Three things deliberately keep the wall clock, because simulated time would
+make them wrong rather than right:
+
+- `EVALUATION_DURATION` — a latency metric; measuring real work in simulated
+  time records zero.
+- The trade planner's Redis circuit-breaker backoff — Redis is a real server
+  during a replay, so its 15-second backoff must elapse in real seconds.
+- `rules_cache` config caching — rules are static across a run, and a
+  simulated TTL would re-read Redis on every simulated minute.
+
+#### Naive vs aware
+
+`decision_engine.clock` exposes three accessors that are exact drop-in
+replacements preserving the tz-awareness each call site already had:
+
+| Call site used | Replace with | Returns |
+|---|---|---|
+| `datetime.utcnow()` | `clock.utcnow()` | naive UTC |
+| `datetime.now(timezone.utc)` | `clock.now()` | aware UTC |
+| `time.time()` | `clock.timestamp()` | float epoch |
+
+This is not cosmetic. Signal timestamps, `last_update`, and `entry_date` are
+naive throughout the service; returning an aware datetime from `utcnow()` would
+raise `TypeError: can't subtract offset-naive and offset-aware datetimes` at
+every comparison.
+
 ## Running
 
 ```bash

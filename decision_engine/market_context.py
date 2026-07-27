@@ -22,11 +22,12 @@ Staleness gate (added per portfolio risk audit):
 import json
 import logging
 import threading
-import time
 from datetime import datetime, timezone
 from typing import Optional
 
 import redis
+
+from . import clock as _clock
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +180,7 @@ class MarketContextReader:
                 # Never received context — don't penalise during startup.
                 # The regime is UNKNOWN which already gives neutral multiplier.
                 return False
-            age = time.time() - self._context_updated_at
+            age = _clock.timestamp() - self._context_updated_at
             return age > STALE_THRESHOLD_SECONDS
 
     def get_staleness_seconds(self) -> Optional[float]:
@@ -187,7 +188,7 @@ class MarketContextReader:
         with self._lock:
             if self._context_updated_at is None:
                 return None
-            return time.time() - self._context_updated_at
+            return _clock.timestamp() - self._context_updated_at
 
     # ------------------------------------------------------------------
     # Background thread
@@ -223,10 +224,10 @@ class MarketContextReader:
                     new_updated_at = dt.timestamp()
                 except (ValueError, TypeError):
                     # Fall back to "now" — we at least know the key was refreshed.
-                    new_updated_at = time.time()
+                    new_updated_at = _clock.timestamp()
             else:
                 # No timestamp in payload — use current time as best estimate.
-                new_updated_at = time.time()
+                new_updated_at = _clock.timestamp()
 
         except (redis.RedisError, json.JSONDecodeError, ValueError, TypeError) as exc:
             logger.warning(f"Failed to refresh market context from Redis: {exc}")

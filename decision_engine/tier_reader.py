@@ -20,11 +20,12 @@ Graceful degradation: if Redis is unavailable, returns defaults
 import json
 import logging
 import threading
-import time
 from dataclasses import dataclass, field
 from typing import Dict, Optional, List
 
 import redis
+
+from . import clock as _clock
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +136,7 @@ class TierReader:
                 blacklisted=bool(data.get("blacklisted", False)),
                 allowed_regimes=data.get("allowed_regimes"),
                 trade_count=int(data.get("trade_count", 0)),
-                fetched_at=time.time(),
+                fetched_at=_clock.timestamp(),
             )
 
             # Trade count floor: cap at C-tier multipliers if insufficient data
@@ -162,7 +163,7 @@ class TierReader:
         """Get tier data from cache, fetching from Redis if stale or missing."""
         with self._lock:
             cached = self._cache.get(symbol)
-            if cached and (time.time() - cached.fetched_at) < self._cache_ttl:
+            if cached and (_clock.timestamp() - cached.fetched_at) < self._cache_ttl:
                 return cached
 
         # Fetch outside lock to avoid blocking other threads during I/O

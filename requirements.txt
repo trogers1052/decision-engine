@@ -3,8 +3,8 @@
 # Kafka
 kafka-python==2.3.0
 
-# Shared platform infrastructure (config base, metrics shim, redis base)
-trading-py-commons @ git+https://github.com/trogers1052/trading-py-commons.git@v0.2.0
+# Shared platform infrastructure (config base, metrics shim, redis base, clock)
+trading-py-commons @ git+https://github.com/trogers1052/trading-py-commons.git@v0.3.0
 
 # Configuration
 pydantic==2.12.5

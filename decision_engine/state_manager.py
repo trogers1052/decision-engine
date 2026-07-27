@@ -12,6 +12,8 @@ from typing import Dict, List, Optional
 from .models.signals import AggregatedSignal, Signal
 from .rules.base import SignalType
 
+from . import clock as _clock
+
 logger = logging.getLogger(__name__)
 
 
@@ -58,7 +60,7 @@ class PositionInfo:
         self.total_cost += price * shares
         self.avg_cost_basis = self.total_cost / self.total_shares
         self.scale_in_count += 1
-        self.last_scale_in_date = datetime.utcnow()
+        self.last_scale_in_date = _clock.utcnow()
 
     def to_dict(self) -> Dict:
         """Convert to dict for passing to rule context."""
@@ -178,7 +180,7 @@ class StateManager:
     def clear_stale_signals(self, max_age_seconds: int = 300):
         """Clear signals older than max_age_seconds."""
         with self._lock:
-            now = datetime.utcnow()
+            now = _clock.utcnow()
             cleared = 0
 
             for symbol, state in self._states.items():
@@ -201,7 +203,7 @@ class StateManager:
             # Proactive eviction: start at 80% capacity, not 100%
             if len(self._states) <= int(self.MAX_TRACKED_SYMBOLS * 0.8):
                 return
-            now = datetime.utcnow()
+            now = _clock.utcnow()
             to_remove = []
             for symbol, state in self._states.items():
                 if state.has_position:
@@ -254,7 +256,7 @@ class StateManager:
                 total_shares=shares,
                 total_cost=price * shares,
                 scale_in_count=0,
-                entry_date=timestamp or datetime.utcnow(),
+                entry_date=timestamp or _clock.utcnow(),
             )
             logger.info(
                 f"Opened position: {symbol} - {shares} shares @ ${price:.2f}"

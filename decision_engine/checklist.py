@@ -26,13 +26,14 @@ from __future__ import annotations
 
 import json
 import logging
-import time
 from dataclasses import dataclass, field
 from typing import Optional
 
 import redis
 
 from .models.trade_plan import TradePlan
+
+from . import clock as _clock
 
 logger = logging.getLogger(__name__)
 
@@ -326,7 +327,7 @@ class ChecklistEvaluator:
             updated_at = data.get("updated_at")
             if updated_at:
                 try:
-                    age_hours = (time.time() - float(updated_at)) / 3600
+                    age_hours = (_clock.timestamp() - float(updated_at)) / 3600
                     if age_hours > EARNINGS_STALENESS_HOURS:
                         logger.warning(
                             f"Earnings data for {symbol} is {age_hours:.1f}h old "
