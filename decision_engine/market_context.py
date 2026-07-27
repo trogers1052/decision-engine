@@ -77,6 +77,10 @@ class MarketContextReader:
         self._client: Optional[redis.Redis] = None
         self._regime: str = "UNKNOWN"
         self._regime_confidence: float = 0.0
+        # Composite capital-temperature (0.0 risk-on … 1.0 stressed), published by
+        # context-service inside market:context. 0.0 = no size reduction (fail-safe
+        # default when the field is absent).
+        self._capital_temperature: float = 0.0
         self._context_updated_at: Optional[float] = None  # epoch seconds from context payload
         self._lock = threading.RLock()
         self._thread: Optional[threading.Thread] = None
@@ -156,6 +160,15 @@ class MarketContextReader:
         with self._lock:
             return self._regime_confidence
 
+    def get_capital_temperature(self) -> float:
+        """Return the composite capital-temperature (0.0 risk-on … 1.0 stressed).
+
+        Returns 0.0 (no size reduction) when context-service has not published a
+        temperature — a fail-safe: absence of the signal must not shrink sizing.
+        """
+        with self._lock:
+            return self._capital_temperature
+
     def get_multiplier(self, signal_type: str) -> float:
         """
         Return the confidence multiplier for a given signal type.
@@ -214,6 +227,16 @@ class MarketContextReader:
             new_regime = str(data.get("regime", "UNKNOWN")).upper()
             new_confidence = float(data.get("regime_confidence", 0.0))
 
+            # Composite capital-temperature (nested object with a "value" 0..1).
+            # Absent/malformed → 0.0 (no size reduction).
+            new_temperature = 0.0
+            ct = data.get("capital_temperature")
+            if isinstance(ct, dict) and ct.get("value") is not None:
+                try:
+                    new_temperature = max(0.0, min(1.0, float(ct["value"])))
+                except (ValueError, TypeError):
+                    new_temperature = 0.0
+
             # Extract updated_at for staleness tracking.
             # context-service publishes this as an ISO timestamp string.
             new_updated_at: Optional[float] = None
@@ -242,4 +265,5 @@ class MarketContextReader:
                 )
             self._regime = new_regime
             self._regime_confidence = new_confidence
+            self._capital_temperature = new_temperature
             self._context_updated_at = new_updated_at
