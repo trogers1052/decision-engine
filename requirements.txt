@@ -1,7 +1,7 @@
 # Decision Engine Dependencies (pinned to production versions)
 
 # Kafka
-kafka-python==2.3.0
+kafka-python==2.3.1
 
 # Shared platform infrastructure (config base, metrics shim, redis base, clock)
 trading-py-commons @ git+https://github.com/trogers1052/trading-py-commons.git@v0.3.0
