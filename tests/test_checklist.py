@@ -494,3 +494,40 @@ class TestLifecycle(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class TestRegimeAliases(unittest.TestCase):
+    """The backtester's CHOP and context-service's SIDEWAYS are the same regime.
+
+    Tier data and rules.yaml say ["BULL", "CHOP"]; context-service only ever
+    reports BULL / BEAR / SIDEWAYS / UNKNOWN, so without the alias those
+    symbols could only trade in BULL.
+    """
+
+    def test_live_sideways_matches_configured_chop(self):
+        ev = _make_evaluator()
+        result = ev.evaluate(_make_plan(), "SIDEWAYS", "UUUU", allowed_regimes=["BULL", "CHOP"])
+        self.assertTrue(result.regime_compatible)
+
+    def test_configured_sideways_matches_chop_label(self):
+        ev = _make_evaluator()
+        result = ev.evaluate(_make_plan(), "CHOP", "UUUU", allowed_regimes=["BULL", "SIDEWAYS"])
+        self.assertTrue(result.regime_compatible)
+
+    def test_case_insensitive(self):
+        ev = _make_evaluator()
+        result = ev.evaluate(_make_plan(), "sideways", "UUUU", allowed_regimes=["bull", "chop"])
+        self.assertTrue(result.regime_compatible)
+
+    def test_bear_still_blocked(self):
+        ev = _make_evaluator()
+        result = ev.evaluate(_make_plan(), "BEAR", "UUUU", allowed_regimes=["BULL", "CHOP"])
+        self.assertFalse(result.regime_compatible)
+
+    def test_normalize_regime(self):
+        from decision_engine.checklist import normalize_regime
+        self.assertEqual(normalize_regime("CHOP"), "SIDEWAYS")
+        self.assertEqual(normalize_regime(" chop "), "SIDEWAYS")
+        self.assertEqual(normalize_regime("BULL"), "BULL")
+        self.assertEqual(normalize_regime(None), "UNKNOWN")

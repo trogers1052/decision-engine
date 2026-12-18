@@ -4,6 +4,7 @@ Main decision engine service.
 
 import json
 import logging
+import dataclasses
 import math
 import time
 from datetime import datetime, timedelta
@@ -493,7 +494,12 @@ class DecisionEngineService:
                         )
                         return
                     # Debounce so a persistently-blocked symbol doesn't repeat every cycle.
-                    if self._should_publish(symbol, aggregated_signal):
+                    # Judge confidence BEFORE the regime cut: a wrong-regime block
+                    # usually also halves confidence, which used to drop the very
+                    # alert meant to explain the block.
+                    if self._should_publish(
+                        symbol, aggregated_signal, use_pre_regime_confidence=True
+                    ):
                         self.producer.publish_decision(
                             aggregated_signal,
                             indicators,
@@ -501,7 +507,7 @@ class DecisionEngineService:
                             trade_plan=trade_plan,
                             checklist_result=checklist_result,
                         )
-                        self._last_publish[symbol] = datetime.utcnow()
+                        self._last_publish[symbol] = _clock.utcnow()
                         logger.warning(
                             f"Checklist BLOCKED for {symbol} ({reasons}) — "
                             f"published NON-ACTIONABLE alert"
@@ -524,11 +530,42 @@ class DecisionEngineService:
                     )
                     return
 
+                # A good setup whose confidence only the regime multiplier pushed
+                # under the publish threshold: show it as non-actionable rather
+                # than dropping it without a trace.
+                if (
+                    aggregated_signal.signal_type == SignalType.BUY
+                    and getattr(self.settings, "hard_gate_enabled", True)
+                ):
+                    min_conf = self._min_confidence(symbol)
+                    if (
+                        aggregated_signal.aggregate_confidence < min_conf
+                        <= aggregated_signal.pre_regime_confidence
+                    ):
+                        m.SIGNALS_REJECTED.labels(reason="regime_confidence").inc()
+                        if self._should_publish(
+                            symbol, aggregated_signal, use_pre_regime_confidence=True
+                        ):
+                            self._publish_marked_blocked(
+                                symbol, aggregated_signal, indicators, trade_plan,
+                                checklist_result,
+                                [
+                                    f"confidence {aggregated_signal.aggregate_confidence:.2f} "
+                                    f"after {aggregated_signal.regime_id} regime "
+                                    f"×{aggregated_signal.regime_multiplier:.2f} is below "
+                                    f"{min_conf:.2f}"
+                                ],
+                            )
+                        return
+
                 # Publish if above threshold and not debounced
                 if self._should_publish(symbol, aggregated_signal):
                     # Check risk for BUY signals
                     risk_result = None
                     should_publish = True
+                    # Why a BUY was stopped below — published as a marked,
+                    # non-actionable alert instead of disappearing.
+                    gate_reasons: List[str] = []
 
                     # Daily loss circuit breaker: suppress BUY signals when
                     # daily loss exceeds threshold (default 5%).
@@ -543,6 +580,7 @@ class DecisionEngineService:
                             f"(daily P&L: {self.daily_loss_monitor.get_daily_pnl_pct():.1%})"
                         )
                         should_publish = False
+                        gate_reasons.append("daily loss limit hit")
 
                     # Stale context gate: suppress BUY signals when
                     # context-service hasn't published in >30 minutes.
@@ -560,6 +598,9 @@ class DecisionEngineService:
                             f"(context {staleness_min:.0f}min old, limit 30min)"
                         )
                         should_publish = False
+                        gate_reasons.append(
+                            f"market context stale ({staleness_min:.0f} min old)"
+                        )
 
                     # Portfolio risk gate: reads real-time state from
                     # stop-loss-guardian's portfolio monitor (fail-closed).
@@ -581,6 +622,7 @@ class DecisionEngineService:
                                 f"for {symbol} — BLOCKING signal (fail-closed)"
                             )
                             should_publish = False
+                            gate_reasons.append("portfolio risk state unavailable")
                         else:
                             max_stops = self._config.get(
                                 "portfolio_max_stops_per_day", 3
@@ -595,6 +637,9 @@ class DecisionEngineService:
                                     f"{pf_state.halt_reason}"
                                 )
                                 should_publish = False
+                                gate_reasons.append(
+                                    f"trading halted: {pf_state.halt_reason}"
+                                )
                             elif pf_state.stops_hit_today >= max_stops:
                                 m.SIGNALS_REJECTED.labels(reason="risk_gate").inc()
                                 logger.warning(
@@ -602,6 +647,10 @@ class DecisionEngineService:
                                     f"stops hit today (limit: {max_stops})"
                                 )
                                 should_publish = False
+                                gate_reasons.append(
+                                    f"{pf_state.stops_hit_today} stops hit today "
+                                    f"(limit {max_stops})"
+                                )
                             elif pf_state.actual_portfolio_heat > max_heat:
                                 m.SIGNALS_REJECTED.labels(reason="risk_gate").inc()
                                 logger.warning(
@@ -610,6 +659,10 @@ class DecisionEngineService:
                                     f"exceeds {max_heat:.0%} limit"
                                 )
                                 should_publish = False
+                                gate_reasons.append(
+                                    f"portfolio heat {pf_state.actual_portfolio_heat:.1%} "
+                                    f"over {max_heat:.0%}"
+                                )
 
                             # Sector concentration gate
                             if should_publish and pf_state.sector_heat:
@@ -642,6 +695,10 @@ class DecisionEngineService:
                                             f"blocking {symbol}"
                                         )
                                         should_publish = False
+                                        gate_reasons.append(
+                                            f"{symbol_sector} sector heat "
+                                            f"{current_heat:.1%} at limit"
+                                        )
                                     elif sector_pos_count >= max_sector_pos:
                                         m.SIGNALS_REJECTED.labels(
                                             reason="sector_concentration"
@@ -653,6 +710,11 @@ class DecisionEngineService:
                                             f"blocking {symbol}"
                                         )
                                         should_publish = False
+                                        gate_reasons.append(
+                                            f"{symbol_sector} already has "
+                                            f"{sector_pos_count} positions "
+                                            f"(limit {max_sector_pos})"
+                                        )
 
                     # Risk gate: MANDATORY for all BUY signals (fail-closed)
                     if aggregated_signal.signal_type == SignalType.BUY:
@@ -665,6 +727,7 @@ class DecisionEngineService:
                                 f"permitted without risk assessment"
                             )
                             should_publish = False
+                            gate_reasons.append("risk engine unavailable")
                         else:
                             try:
                                 risk_result = self.risk_adapter.check_risk(
@@ -681,6 +744,9 @@ class DecisionEngineService:
                                         f"{risk_result.reason}"
                                     )
                                     should_publish = False
+                                    gate_reasons.append(
+                                        f"risk check: {risk_result.reason}"
+                                    )
                             except Exception as risk_exc:
                                 # Fail-closed: risk engine errors BLOCK the signal.
                                 # Capital preservation > signal delivery.
@@ -692,6 +758,18 @@ class DecisionEngineService:
                                     exc_info=True,
                                 )
                                 should_publish = False
+                                gate_reasons.append("risk check failed (error)")
+
+                    if (
+                        not should_publish
+                        and gate_reasons
+                        and aggregated_signal.signal_type == SignalType.BUY
+                        and getattr(self.settings, "hard_gate_enabled", True)
+                    ):
+                        self._publish_marked_blocked(
+                            symbol, aggregated_signal, indicators, trade_plan,
+                            checklist_result, gate_reasons, risk_result=risk_result,
+                        )
 
                     if should_publish:
                         self.producer.publish_decision(
@@ -874,11 +952,13 @@ class DecisionEngineService:
         # Apply regime multiplier to BUY signals (SELL/WATCH unaffected)
         regime_id = "UNKNOWN"
         regime_confidence = 0.0
+        regime_multiplier = 1.0
         if self.market_context_reader:
             regime_id = self.market_context_reader.get_regime()
             regime_confidence = self.market_context_reader.get_regime_confidence()
             multiplier = self.market_context_reader.get_multiplier(signal_type.value)
             if multiplier != 1.0:
+                regime_multiplier = multiplier
                 original = aggregate_confidence
                 aggregate_confidence = min(aggregate_confidence * multiplier, 1.0)
                 logger.info(
@@ -960,6 +1040,7 @@ class DecisionEngineService:
             rules_evaluated=rules_evaluated,
             regime_id=regime_id,
             regime_confidence=regime_confidence,
+            regime_multiplier=regime_multiplier,
             tier=tier_label,
             tier_score=tier_score,
             tier_confidence_multiplier=tier_confidence_multiplier,
@@ -1002,12 +1083,69 @@ class DecisionEngineService:
         )
         return combined if enabled else tier_mult
 
-    def _should_publish(self, symbol: str, signal: AggregatedSignal) -> bool:
-        """Check if we should publish this signal."""
-        # Check confidence threshold — per-symbol override if configured
+    def _min_confidence(self, symbol: str) -> float:
+        """Publish threshold — per-symbol override if configured."""
         symbol_config = self._config.get("active_tickers", {}).get(symbol, {})
-        min_conf = symbol_config.get("min_confidence", self.settings.min_publish_confidence)
-        if signal.aggregate_confidence < min_conf:
+        return symbol_config.get("min_confidence", self.settings.min_publish_confidence)
+
+    def _publish_marked_blocked(
+        self,
+        symbol: str,
+        signal: AggregatedSignal,
+        indicators: dict,
+        trade_plan: Optional[TradePlan],
+        checklist_result: Optional[ChecklistResult],
+        reasons: List[str],
+        risk_result=None,
+    ) -> None:
+        """Publish a BUY as NON-ACTIONABLE (checklist BLOCKED + reasons).
+
+        alert-service renders a BLOCKED checklist as "DO NOT TRADE" with the
+        reasons, and still applies its cooldown, so the trader sees which gate
+        stopped a setup instead of it vanishing.
+        """
+        if checklist_result is None:
+            marked = ChecklistResult(status="BLOCKED", block_reasons=list(reasons))
+        else:
+            marked = dataclasses.replace(
+                checklist_result,
+                status="BLOCKED",
+                all_checks_passed=False,
+                block_reasons=list(checklist_result.block_reasons) + list(reasons),
+            )
+        self.producer.publish_decision(
+            signal,
+            indicators,
+            risk_result=risk_result,
+            trade_plan=trade_plan,
+            checklist_result=marked,
+        )
+        self._last_publish[symbol] = _clock.utcnow()
+        logger.warning(
+            f"BUY for {symbol} blocked ({'; '.join(reasons)}) — "
+            f"published NON-ACTIONABLE alert"
+        )
+
+    def _should_publish(
+        self,
+        symbol: str,
+        signal: AggregatedSignal,
+        use_pre_regime_confidence: bool = False,
+    ) -> bool:
+        """Check if we should publish this signal.
+
+        use_pre_regime_confidence judges the threshold on confidence before the
+        regime multiplier — for non-actionable (marked BLOCKED) alerts, whose
+        purpose is to explain why a good setup was not tradeable.
+        """
+        min_conf = self._min_confidence(symbol)
+        confidence = (
+            signal.pre_regime_confidence
+            if use_pre_regime_confidence
+            else signal.aggregate_confidence
+        )
+        if confidence < min_conf:
+            m.SIGNALS_REJECTED.labels(reason="low_confidence").inc()
             return False
 
         # Evict stale debounce entries to prevent unbounded growth on Pi
