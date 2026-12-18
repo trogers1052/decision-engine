@@ -43,7 +43,18 @@ MAX_RISK_PCT_BLOCKED = 5.0     # risk > 5% of account → BLOCKED
 MAX_RISK_PCT_REVIEW = 2.0      # risk > 2% but ≤ 5% → REVIEW (positioned_sized_correctly=False)
 
 MIN_RR_RATIO = 2.0             # minimum acceptable R:R
-BEAR_REGIMES = {"BEAR"}        # regimes considered regime-incompatible
+BEAR_REGIMES = {"BEAR"}
+# The backtester labels the neither-bull-nor-bear regime "CHOP"
+# (backtesting/validation/regime.py); context-service calls the same regime
+# "SIDEWAYS". Tier data and rules.yaml use the backtester's names, so compare
+# through one vocabulary or "CHOP" can never match a live regime.
+REGIME_ALIASES = {"CHOP": "SIDEWAYS"}
+
+
+def normalize_regime(regime: Optional[str]) -> str:
+    """Map a regime label to context-service's vocabulary (case-insensitive)."""
+    r = (regime or "UNKNOWN").strip().upper()
+    return REGIME_ALIASES.get(r, r)        # regimes considered regime-incompatible
 EARNINGS_STALENESS_HOURS = 24  # reject earnings data older than this
 
 
@@ -228,7 +239,8 @@ class ChecklistEvaluator:
 
         # 5. Regime compatibility (always runs)
         if allowed_regimes:
-            result.regime_compatible = regime_id in allowed_regimes
+            allowed = {normalize_regime(r) for r in allowed_regimes}
+            result.regime_compatible = normalize_regime(regime_id) in allowed
         else:
             result.regime_compatible = regime_id not in BEAR_REGIMES
 

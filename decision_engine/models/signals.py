@@ -49,6 +49,16 @@ class AggregatedSignal:
     # Market regime context (populated from context-service via Redis)
     regime_id: str = "UNKNOWN"
     regime_confidence: float = 0.0
+    # Multiplier the regime applied to aggregate_confidence (BUY only; 1.0 = none).
+    # Lets the emit path tell "weak setup" from "good setup cut by the regime".
+    regime_multiplier: float = 1.0
+
+    @property
+    def pre_regime_confidence(self) -> float:
+        """Confidence before the regime multiplier (approximate when capped at 1.0)."""
+        if self.regime_multiplier <= 0:
+            return self.aggregate_confidence
+        return min(self.aggregate_confidence / self.regime_multiplier, 1.0)
 
     # Tier ranking metadata (populated from tier_reader)
     tier: str = ""
